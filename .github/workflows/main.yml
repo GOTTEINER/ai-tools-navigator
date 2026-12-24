@@ -1,196 +1,87 @@
 name: LibGuides Data Extraction
-
 on:
   workflow_dispatch:
-
 permissions: {}
-
 jobs:
   extract-data:
     runs-on: ubuntu-latest
     timeout-minutes: 5
-
     steps:
       - name: Install HTML parser
-        run: python3 -m pip install beautifulsoup4
-
-      - name: Extract LibGuides content
+        run: python3 -m pip install lxml
+      - name: Extract four guide sections
+        shell: python
         run: |
-          python3 - <<'PY'
-          import urllib.request
-          import json
-          import re
+          import json, re, urllib.request
           from datetime import datetime, timezone
-          from bs4 import BeautifulSoup
-
-          pages = [
-              {
-                  "category": "כלים לאיתור מאמרים",
-                  "url": "https://openu-il.libguides.com/c.php?g=723432&p=5273220"
-              }
-          ]
-
-          def clean_text(text):
-              return re.sub(r'\s+', ' ', text).strip()
-
-          def extract_features(text, marker):
-              pattern = re.escape(marker) + r'\ufe0f?\s*(.*?)(?=[🟢🔴🟠🟡]|\n|$)'
-              matches = re.findall(pattern, text)
-              return [
-                  clean_text(item)
-                  for item in matches
-                  if clean_text(item)
-              ]
-
-          results = {
-              "last_sync": None,
-              "source": "Open University of Israel LibGuides",
-              "total_tools": 0,
-              "tools": [],
-              "warnings": []
+          from lxml import html
+          
+          pages = {
+              "5273220": "כלים לאיתור מאמרים",
+              "5273221": "כלים לעבודה עם טקסט",
+              "5326694": "כלים חזותיים",
+              "5391617": "כלים לבניית אוטומציות",
           }
-
-          excluded_headings = {
-              "חיפוש מאמרים בכלי AI"
-          }
-
-          for page in pages:
-              print("Scanning:", page["category"])
-
-              with urllib.request.urlopen(
-                  page["url"], timeout=30
-              ) as response:
-                  html = response.read()
-                  print("HTTP status:", response.status)
-
-              soup = BeautifulSoup(html, "html.parser")
-
-              headings = soup.select(
-                  '[id^="s-lg-box-"] h2'
-              )
-
-              seen = set()
-
-              for heading in headings:
-                  name = clean_text(
-                      heading.get_text(" ", strip=True)
-                  )
-
-                  if not name or name in excluded_headings:
+          skip = {"16537271", "16548930", "16895552", "16897029", "16896131"}
+          marker = re.compile(r"⚠️?(?:\s*🔴️?)?|[🟢🔴⭐]️?")
+          fields = {"🟢":"advantages", "🔴":"limitations", "⭐":"notes", "⚠":"warnings"}
+          tools, checks = [], []
+          clean = lambda x: " ".join(x.split())
+          
+          def classify(text):
+              data = {key: [] for key in fields.values()}
+              matches = list(marker.finditer(text))
+              for i, m in enumerate(matches):
+                  end = matches[i+1].start() if i+1 < len(matches) else len(text)
+                  item = clean(text[m.end():end])
+                  if item:
+                      data[fields[m[0][0]]].append(item)
+              return data
+          
+          for pid, category in pages.items():
+              url = "https://openu-il.libguides.com/c.php?g=723432&p=" + pid
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  if response.geturl().split("/")[2] != "openu-il.libguides.com":
+                      raise ValueError("Unexpected redirect")
+                  doc = html.fromstring(response.read().decode("utf-8"))
+              before = len(tools)
+              for h in doc.xpath('//*[starts-with(@id,"s-lg-box-")]//h2'):
+                  box = h.getparent()
+                  bid = box.get("id", "")
+                  name = clean(h.text_content())
+                  if not re.fullmatch(r"s-lg-box-\d+", bid):
+                      checks.append("Check heading: " + name)
                       continue
-
-                  box = heading.find_parent(
-                      id=re.compile(r'^s-lg-box-\d+$')
-                  )
-
-                  if not box:
-                      results["warnings"].append(
-                          f"Missing box ID: {name}"
-                      )
+                  if bid.split("-")[-1] in skip:
                       continue
-
-                  box_id = box.get("id")
-
-                  if box_id in seen:
+                  for tag in box.xpath(".//script|.//style|.//iframe|.//video|.//audio|.//h2"):
+                      tag.drop_tree()
+                  for tag in box.xpath(".//br|.//p|.//li|.//div"):
+                      tag.tail = "\n" + (tag.tail or "")
+                  text = "\n".join(clean(line) for line in box.text_content().splitlines()
+                                   if clean(line) not in ("", "<"))
+                  if not text:
+                      raise ValueError("Empty box: " + name)
+                  if not marker.search(text):
+                      checks.append("Unmarked box: " + name)
                       continue
-
-                  seen.add(box_id)
-
-                  content = BeautifulSoup(
-                      str(box), "html.parser"
-                  )
-
-                  for tag in content.select(
-                      "script, style, iframe, video, audio, h2"
-                  ):
-                      tag.decompose()
-
-                  for br in content.find_all("br"):
-                      br.replace_with("\n")
-
-                  for tag in content.select("p, li"):
-                      tag.insert_after("\n")
-
-                  raw_text = content.get_text(" ")
-
-                  lines = [
-                      clean_text(line)
-                      for line in raw_text.splitlines()
-                      if clean_text(line)
-                  ]
-
-                  full_text = "\n".join(lines)
-
-                  advantages = extract_features(
-                      full_text, "🟢"
-                  )
-
-                  limitations = extract_features(
-                      full_text, "🔴"
-                  )
-
-                  if not full_text:
-                      results["warnings"].append(
-                          f"Empty content: {name}"
-                      )
-
-                  if not advantages or not limitations:
-                      results["warnings"].append(
-                          f"Check feature markers: {name}"
-                      )
-
-                  tool = {
-                      "name": name,
-                      "category": page["category"],
-                      "box_id": box_id,
-                      "full_text": full_text,
-                      "advantages": advantages,
-                      "limitations": limitations,
-                      "guide_link": page["url"] + "#" + box_id,
-                      "category_link": page["url"]
-                  }
-
-                  results["tools"].append(tool)
-
-                  print("\n-------------------------")
-                  print("Tool:", name)
-                  print("Box ID:", box_id)
-                  print("Text length:", len(full_text))
-                  print("Advantages:", len(advantages))
-                  print("Limitations:", len(limitations))
-                  print("Guide link:", tool["guide_link"])
-
-          results["total_tools"] = len(results["tools"])
-
-          if not results["tools"]:
-              raise RuntimeError("No tools extracted")
-
-          if not any(t["full_text"] for t in results["tools"]):
-              raise RuntimeError("No tool descriptions extracted")
-
-          results["last_sync"] = datetime.now(
-              timezone.utc
-          ).isoformat()
-
-          with open("tools.json", "w", encoding="utf-8") as f:
-              json.dump(
-                  results, f,
-                  ensure_ascii=False,
-                  indent=2
-              )
-
-          print("\n=== EXTRACTION SUMMARY ===")
-          print("Total tools:", results["total_tools"])
-          print("Warnings:", len(results["warnings"]))
-
-          for warning in results["warnings"]:
-              print("WARNING:", warning)
-
-          print("JSON file created successfully")
-          PY
-
-      - name: Downloadable JSON results
-        uses: actions/upload-artifact@v7
+                  tools.append(dict(name=name, category=category, box_id=bid,
+                                    full_text=text, guide_link=url+"#"+bid,
+                                    category_link=url, **classify(text)))
+              if len(tools) == before:
+                  raise ValueError("No tools: " + category)
+              print(category, len(tools)-before)
+          
+          if len({t["guide_link"] for t in tools}) != len(tools):
+              raise ValueError("Duplicate box")
+          result = dict(last_sync=datetime.now(timezone.utc).isoformat(),
+                        total_tools=len(tools), tools=tools, extraction_checks=checks)
+          with open("tools.json","w",encoding="utf-8") as out:
+              json.dump(result,out,ensure_ascii=False,indent=2)
+          print("Tools:",len(tools),"Checks:",checks)
+          for t in tools:
+              print(t["name"], "Warnings:", len(t["warnings"]))
+      - uses: actions/upload-artifact@v7
         with:
           name: libguides-tools-data
           path: tools.json
