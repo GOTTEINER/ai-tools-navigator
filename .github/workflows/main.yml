@@ -1,0 +1,60 @@
+name: LibGuides Access Test
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  test-access:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Install HTML parser
+        run: python3 -m pip install beautifulsoup4
+
+      - name: Test LibGuides access
+        run: |
+          python3 - <<'PY'
+          import urllib.request
+          import urllib.error
+          from bs4 import BeautifulSoup
+
+          url = "https://openu-il.libguides.com/c.php?g=723432&p=5273220"
+
+          print("=== LIBGUIDES ACCESS TEST ===")
+
+          try:
+              with urllib.request.urlopen(url, timeout=30) as response:
+                  html = response.read()
+                  print("HTTP status:", response.status)
+                  print("Response size:", len(html), "bytes")
+
+              soup = BeautifulSoup(html, "html.parser")
+
+              print("Page title:", soup.title.get_text(strip=True)
+                    if soup.title else "Missing")
+
+              boxes = soup.select('div[id^="s-lg-box-"]')
+              headings = soup.select('[id^="s-lg-box-"] h2')
+
+              print("Content boxes:", len(boxes))
+              print("Headings found:", len(headings))
+
+              if not headings:
+                  raise RuntimeError("No content headings found")
+
+              print("=== EXTRACTED HEADINGS ===")
+
+              for heading in headings:
+                  print("-", heading.get_text(" ", strip=True))
+
+              print("=== ACCESS AND EXTRACTION SUCCESSFUL ===")
+
+          except Exception as error:
+              print("=== TEST FAILED ===")
+              print("Error type:", type(error).__name__)
+              print("Error details:", str(error))
+              raise
+          PY
