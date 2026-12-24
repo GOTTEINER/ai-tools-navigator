@@ -1,4 +1,4 @@
-name: LibGuides Access Test
+name: LibGuides Data Extraction
 
 on:
   workflow_dispatch:
@@ -6,55 +6,193 @@ on:
 permissions: {}
 
 jobs:
-  test-access:
+  extract-data:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 5
 
     steps:
       - name: Install HTML parser
         run: python3 -m pip install beautifulsoup4
 
-      - name: Test LibGuides access
+      - name: Extract LibGuides content
         run: |
           python3 - <<'PY'
           import urllib.request
-          import urllib.error
+          import json
+          import re
+          from datetime import datetime, timezone
           from bs4 import BeautifulSoup
 
-          url = "https://openu-il.libguides.com/c.php?g=723432&p=5273220"
+          pages = [
+              {
+                  "category": "כלים לאיתור מאמרים",
+                  "url": "https://openu-il.libguides.com/c.php?g=723432&p=5273220"
+              }
+          ]
 
-          print("=== LIBGUIDES ACCESS TEST ===")
+          def clean_text(text):
+              return re.sub(r'\s+', ' ', text).strip()
 
-          try:
-              with urllib.request.urlopen(url, timeout=30) as response:
+          def extract_features(text, marker):
+              pattern = re.escape(marker) + r'\ufe0f?\s*(.*?)(?=[🟢🔴🟠🟡]|\n|$)'
+              matches = re.findall(pattern, text)
+              return [
+                  clean_text(item)
+                  for item in matches
+                  if clean_text(item)
+              ]
+
+          results = {
+              "last_sync": None,
+              "source": "Open University of Israel LibGuides",
+              "total_tools": 0,
+              "tools": [],
+              "warnings": []
+          }
+
+          excluded_headings = {
+              "חיפוש מאמרים בכלי AI"
+          }
+
+          for page in pages:
+              print("Scanning:", page["category"])
+
+              with urllib.request.urlopen(
+                  page["url"], timeout=30
+              ) as response:
                   html = response.read()
                   print("HTTP status:", response.status)
-                  print("Response size:", len(html), "bytes")
 
               soup = BeautifulSoup(html, "html.parser")
 
-              print("Page title:", soup.title.get_text(strip=True)
-                    if soup.title else "Missing")
+              headings = soup.select(
+                  '[id^="s-lg-box-"] h2'
+              )
 
-              boxes = soup.select('div[id^="s-lg-box-"]')
-              headings = soup.select('[id^="s-lg-box-"] h2')
-
-              print("Content boxes:", len(boxes))
-              print("Headings found:", len(headings))
-
-              if not headings:
-                  raise RuntimeError("No content headings found")
-
-              print("=== EXTRACTED HEADINGS ===")
+              seen = set()
 
               for heading in headings:
-                  print("-", heading.get_text(" ", strip=True))
+                  name = clean_text(
+                      heading.get_text(" ", strip=True)
+                  )
 
-              print("=== ACCESS AND EXTRACTION SUCCESSFUL ===")
+                  if not name or name in excluded_headings:
+                      continue
 
-          except Exception as error:
-              print("=== TEST FAILED ===")
-              print("Error type:", type(error).__name__)
-              print("Error details:", str(error))
-              raise
+                  box = heading.find_parent(
+                      id=re.compile(r'^s-lg-box-\d+$')
+                  )
+
+                  if not box:
+                      results["warnings"].append(
+                          f"Missing box ID: {name}"
+                      )
+                      continue
+
+                  box_id = box.get("id")
+
+                  if box_id in seen:
+                      continue
+
+                  seen.add(box_id)
+
+                  content = BeautifulSoup(
+                      str(box), "html.parser"
+                  )
+
+                  for tag in content.select(
+                      "script, style, iframe, video, audio, h2"
+                  ):
+                      tag.decompose()
+
+                  for br in content.find_all("br"):
+                      br.replace_with("\n")
+
+                  for tag in content.select("p, li"):
+                      tag.insert_after("\n")
+
+                  raw_text = content.get_text(" ")
+
+                  lines = [
+                      clean_text(line)
+                      for line in raw_text.splitlines()
+                      if clean_text(line)
+                  ]
+
+                  full_text = "\n".join(lines)
+
+                  advantages = extract_features(
+                      full_text, "🟢"
+                  )
+
+                  limitations = extract_features(
+                      full_text, "🔴"
+                  )
+
+                  if not full_text:
+                      results["warnings"].append(
+                          f"Empty content: {name}"
+                      )
+
+                  if not advantages or not limitations:
+                      results["warnings"].append(
+                          f"Check feature markers: {name}"
+                      )
+
+                  tool = {
+                      "name": name,
+                      "category": page["category"],
+                      "box_id": box_id,
+                      "full_text": full_text,
+                      "advantages": advantages,
+                      "limitations": limitations,
+                      "guide_link": page["url"] + "#" + box_id,
+                      "category_link": page["url"]
+                  }
+
+                  results["tools"].append(tool)
+
+                  print("\n-------------------------")
+                  print("Tool:", name)
+                  print("Box ID:", box_id)
+                  print("Text length:", len(full_text))
+                  print("Advantages:", len(advantages))
+                  print("Limitations:", len(limitations))
+                  print("Guide link:", tool["guide_link"])
+
+          results["total_tools"] = len(results["tools"])
+
+          if not results["tools"]:
+              raise RuntimeError("No tools extracted")
+
+          if not any(t["full_text"] for t in results["tools"]):
+              raise RuntimeError("No tool descriptions extracted")
+
+          results["last_sync"] = datetime.now(
+              timezone.utc
+          ).isoformat()
+
+          with open("tools.json", "w", encoding="utf-8") as f:
+              json.dump(
+                  results, f,
+                  ensure_ascii=False,
+                  indent=2
+              )
+
+          print("\n=== EXTRACTION SUMMARY ===")
+          print("Total tools:", results["total_tools"])
+          print("Warnings:", len(results["warnings"]))
+
+          for warning in results["warnings"]:
+              print("WARNING:", warning)
+
+          print("JSON file created successfully")
           PY
+
+      - name: Downloadable JSON results
+        uses: actions/upload-artifact@v7
+        with:
+          name: libguides-tools-data
+          path: tools.json
+          retention-days: 7
+          if-no-files-found: error
