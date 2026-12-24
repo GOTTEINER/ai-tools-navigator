@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>בדיקת גישה למדריך הספרייה</title>
+<meta name="claude:search" content="Hebrew right-to-left feasibility test page. A button fetches a LibGuides page directly from the browser, parses its content boxes and lists the tools found in a table, with run details, step-by-step status, failure diagnostics and JSON export. White page with blue and turquoise. Also: CORS checker, fetch proof of concept.">
+<style>
+:root{color-scheme:light;--navy:#0b3c6f;--blue:#1565a9;--teal:#0e8f93;--tint:#e3f5f5;--ink:#12283d;--mute:#4d6275;--line:#cddbe6;
+--ok:#1b7a3d;--okbg:#e5f5ea;--bad:#b3261e;--badbg:#fdebe9;--warn:#9a5200;--warnbg:#fff1dd}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:#fff;color:var(--ink);font:16px/1.55 "Segoe UI",Arial,"Noto Sans Hebrew",sans-serif;overflow-x:clip}
+.in{max-width:1180px;margin-inline:auto;padding-inline:max(16px,3vw)}
+h1,h2{line-height:1.2;margin:0}
+h2{font-size:21px;color:var(--navy);margin-bottom:12px}
+section{padding-block:22px}
+a{color:var(--blue);overflow-wrap:anywhere}
+button{font-family:inherit;font-size:16px;font-weight:600;line-height:1.2;min-height:44px;padding:10px 20px;border-radius:8px;border:2px solid var(--blue);background:#fff;color:var(--blue);cursor:pointer}
+button:hover:not(:disabled){background:var(--tint)}
+button:disabled{opacity:.5;cursor:not-allowed}
+:focus-visible{outline:3px solid #f0a030;outline-offset:2px}
+.ltr{direction:ltr;unicode-bidi:isolate;text-align:left}
+code,.mono{font-family:Consolas,Menlo,monospace;font-size:14px;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{background:var(--navy);color:#fff;padding-block:26px;border-bottom:6px solid var(--teal)}
+header h1{font-size:clamp(25px,4vw,36px)}
+header p{margin:8px 0 18px;max-width:64ch;color:#dcebf7}
+header .row,.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+header button{background:#fff;color:var(--navy);border-color:#fff}
+header button.alt{background:transparent;color:#fff}
+header button.alt:hover:not(:disabled){background:#ffffff26}
+</style>
+<header><div class="in">
+  <h1>בדיקת גישה למדריך הספרייה</h1>
+  <p>הבדיקה שולפת את עמוד המדריך ישירות מהדפדפן ומציגה רק מה שהתקבל בפועל. אין נתונים שמורים מראש.</p>
+  <div class="row">
+    <button id="run" type="button">בדיקת גישה למדריך</button>
+    <button id="refresh" type="button" class="alt" disabled>רענון</button>
+  </div>
+</div></header>
+
+<style>
+#status{border-radius:10px;padding:16px 18px;background:var(--tint);border:2px solid var(--teal)}
+#status strong{display:block;font-size:22px;line-height:1.25}
+#status.ok{background:var(--okbg);border-color:var(--ok)}#status.ok strong{color:var(--ok)}
+#status.bad{background:var(--badbg);border-color:var(--bad)}#status.bad strong{color:var(--bad)}
+#status.warn{background:var(--warnbg);border-color:var(--warn)}#status.warn strong{color:var(--warn)}
+#steps{list-style:none;margin:16px 0 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
+#steps li{border-radius:8px;padding:8px 12px;background:#eef3f7;color:var(--mute);font-size:14px;line-height:1.35}
+#steps b{display:block;font-size:15px}
+#steps .ok{background:var(--okbg);color:var(--ok)}#steps .bad{background:var(--bad);color:#fff}
+#steps .run{background:var(--teal);color:#fff}#steps .warn{background:var(--warnbg);color:var(--warn)}
+dl{margin:18px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:0 28px}
+dl div{border-top:1px solid var(--line);padding:9px 0}
+dl .wide{grid-column:1/-1}
+dt{font-size:14px;color:var(--mute)}dd{margin:0;font-weight:600;overflow-wrap:anywhere}
+</style>
+<section><div class="in">
+  <div id="status" role="status" aria-live="polite"><strong>הבדיקה טרם הופעלה</strong><span>לחצו על ״בדיקת גישה למדריך״ כדי להתחיל.</span></div>
+  <ol id="steps" aria-label="שלבי הבדיקה"></ol>
+  <dl id="facts"></dl>
+</div></section>
+
+<style>
+#diag{background:#fff;border-block:1px solid var(--line)}
+#diag h3{margin:16px 0 4px;font-size:16px;color:var(--navy)}
+#diag ul{margin:4px 0;padding-inline-start:22px;max-width:76ch}
+#diag p{margin:4px 0;max-width:76ch}
+#raw{background:#12283d;color:#fff;border-radius:8px;padding:12px 14px;margin:6px 0;white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.5 Consolas,Menlo,monospace}
+#verdict{font-weight:700;color:var(--bad)}
+#warns li{color:var(--warn)}
+</style>
+<section id="diag" hidden><div class="in">
+  <h2>אבחון תקלה</h2>
+  <p id="verdict"></p>
+  <dl id="dfacts"></dl>
+  <h3>הודעת השגיאה המקורית</h3>
+  <pre id="raw" class="ltr"></pre>
+  <h3>הסבר אפשרי</h3>
+  <ul id="explain"></ul>
+  <h3>מה לבדוק עכשיו</h3>
+  <ul id="next"></ul>
+  <div class="row" style="margin-top:14px"><button id="copydiag" type="button">העתקת דו״ח האבחון המלא</button></div>
+</div></section>
+<section id="warnbox" hidden><div class="in"><h2>אזהרות</h2><ul id="warns"></ul></div></section>
+
+<style>
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:15px}
+th{background:var(--navy);color:#fff;text-align:start;padding:10px 12px;font-size:14px}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:top;overflow-wrap:anywhere}
+tbody tr:nth-child(even){background:#f3fafa}
+td.n{font-size:20px;font-weight:700;text-align:center}
+td.pro{color:var(--ok)}td.con{color:var(--bad)}
+td small{display:block;color:var(--mute);font-size:13px}
+.t1{min-width:120px;font-weight:700}.t4{min-width:260px}#tools td:nth-child(2),#tools td:last-child{min-width:140px}
+details{border-bottom:1px solid var(--line)}
+summary{cursor:pointer;padding:11px 0;font-weight:600;color:var(--blue)}
+.full{white-space:pre-wrap;overflow-wrap:anywhere;margin:0 0 14px;max-width:80ch}
+@media(max-width:640px){#tools thead{display:none}#tools tr{display:block;padding-block:8px;border-bottom:2px solid var(--line)}
+#tools td{display:block;border:0;padding:4px 10px;text-align:start}#tools td::before{content:attr(data-l) ": ";font-weight:400;font-size:13px;color:var(--mute)}#tools td.n{font-size:16px}}
+</style>
+<section id="results" hidden><div class="in">
+  <h2>הכלים שזוהו</h2>
+  <div class="scroll"><table id="tools"><thead><tr><th>שם הכלי</th><th>מזהה תיבת התוכן</th><th>תיאור (200 התווים הראשונים)</th><th>יתרונות</th><th>מגבלות</th><th>קישור למקור</th></tr></thead><tbody></tbody></table></div>
+  <h2 style="margin-top:28px">הטקסט המלא שנשלף</h2>
+  <div id="fulls"></div>
+</div></section>
+<section id="skipped" hidden><div class="in">
+  <h2>תיבות שלא נספרו ככלים</h2>
+  <div class="scroll"><table id="skips"><thead><tr><th>כותרת</th><th>מזהה</th><th>סיבת הסינון</th></tr></thead><tbody></tbody></table></div>
+</div></section>
+
+<style>
+#export{background:var(--tint);margin-top:12px}
+#note{margin:10px 0 0;font-weight:600}
+#manual{width:100%;height:220px;margin-top:10px;padding:10px;border:1px solid var(--teal);border-radius:8px;background:#fff;color:var(--ink);font:13px/1.45 Consolas,Menlo,monospace}
+</style>
+<section id="export"><div class="in">
+  <h2>ייצוא לאימות חיצוני</h2>
+  <div class="row">
+    <button id="download" type="button" disabled>הורדת תוצאות הבדיקה</button>
+    <button id="copyres" type="button" disabled>העתקת תוצאות הבדיקה</button>
+  </div>
+  <p id="note" role="status"></p>
+  <textarea id="manual" class="ltr" readonly hidden aria-label="תוכן להעתקה ידנית"></textarea>
+</div></section>
+
+<script>
+(() => {
+'use strict';
+
+/* ===== הגדרות ===== */
+const SOURCE = 'https://openu-il.libguides.com/c.php?g=723432&p=5273220';
+const BOX_SELECTOR = '[id^="s-lg-box-"]';
+
+// סימנים שלפיהם המדריך מבחין בין יתרון, מגבלה והערה (סימון מבני, לא שמות כלים).
+const PRO = '🟢✅✔👍➕', CON = '🔴❌✖👎➖⛔', NOTE = '⭐🌟';
+const MARK = new RegExp('([' + PRO + CON + NOTE + '])\\uFE0F?', 'u');
+const PRO_LABEL = /^(?:ה?יתרונות|חוזקות|pros|advantages|strengths)\s*(?::\s*(.*))?$/i;
+const CON_LABEL = /^(?:ה?מגבלות|ה?חסרונות|חולשות|cons|limitations|disadvantages)\s*(?::\s*(.*))?$/i;
+
+const STEPS = [
+  ['fetch', 'שליפה', 'בקשת fetch'],
+  ['http', 'תגובת שרת', 'בדיקת קוד HTTP'],
+  ['body', 'קריאת תוכן', 'קריאת גוף התגובה'],
+  ['parse', 'ניתוח HTML', 'DOMParser'],
+  ['boxes', 'איתור תיבות', 'תיבות תוכן'],
+  ['extract', 'חילוץ כלים', 'שמות, טקסט וקישורים']
+];
+const FETCH_STAGES = ['fetch', 'http', 'body'];
+
+const $ = id => document.getElementById(id);
+let report = null, busy = false;
+
+/* ===== עזרי תצוגה: רק textContent, לעולם לא innerHTML ===== */
+function el(tag, text, cls) {
+  const e = document.createElement(tag);
+  if (text != null) e.textContent = text;
+  if (cls) e.className = cls;
+  return e;
+}
+function link(url, text) {
+  const a = el('a', text || url);
+  a.href = url; a.target = '_blank'; a.rel = 'noopener noreferrer';
+  return a;
+}
+function fact(dl, label, value, opt = {}) {
+  const d = el('div', null, opt.wide ? 'wide' : ''), dd = el('dd');
+  const s = el('span', value, opt.ltr ? 'ltr' : ''); dd.append(s);
+  d.append(el('dt', label), dd); dl.append(d);
+}
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const round = n => n == null ? null : Math.round(n);
+
+/* ===== סביבת ההרצה ===== */
+function environment() {
+  let inIframe;
+  try { inIframe = window.self !== window.top; } catch (e) { inIframe = true; }
+  return {
+    origin: String(window.location.origin),
+    protocol: window.location.protocol,
+    inIframe,
+    // מקור "null" פירושו מסמך אטום: iframe בסביבת Sandbox או קובץ מקומי
+    opaqueOrigin: String(window.origin) === 'null',
+    // רמז בלבד: האם הסביבה המארחת החליפה את fetch בגרסה משלה
+    fetchLooksNative: /\[native code\]/.test(Function.prototype.toString.call(window.fetch)),
+    online: typeof navigator.onLine === 'boolean' ? navigator.onLine : null
+  };
+}
+
+/* ===== ניקוי מידע רגיש ===== */
+const SECRET = /^(?:.*token|.*session.*|sid|auth.*|.*password|pwd|.*secret|api_?key|key|signature|sig|jwt|code)$/i;
+function cleanUrl(raw, removed) {
+  if (!raw || !raw.trim()) return null;
+  let u;
+  try { u = new URL(raw.trim(), SOURCE); } catch (e) { return null; }
+  if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+  if (u.username || u.password) { u.username = ''; u.password = ''; removed.params++; }
+  for (const k of [...u.searchParams.keys()])
+    if (SECRET.test(k)) { u.searchParams.delete(k); removed.params++; }
+  return u.href;
+}
+function cleanText(s, removed) {
+  return s.replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, () => { removed.emails++; return '[כתובת דוא״ל הוסרה]'; });
+}
+
+/* ===== חילוץ טקסט =====
+   במסמך של DOMParser אין פריסה, ולכן innerText לא מפריד שורות. ההפרדה נעשית לפי תגיות. */
+const BLOCK = new Set('ADDRESS ARTICLE BLOCKQUOTE BR DD DIV DL DT FIGCAPTION FIGURE FOOTER FORM H1 H2 H3 H4 H5 H6 HEADER HR LI OL P PRE SECTION TABLE TBODY TD TH TR UL'.split(' '));
+const SKIP = new Set('SCRIPT STYLE NOSCRIPT TEMPLATE IFRAME OBJECT SVG BUTTON'.split(' '));
+function linesOf(root, skipNodes) {
+  let buf = '';
+  (function walk(node) {
+    for (const c of node.childNodes) {
+      if (c.nodeType === 3) { buf += c.nodeValue.replace(/\s+/g, ' '); continue; }
+      if (c.nodeType !== 1 || skipNodes.has(c)) continue;
+      const tag = c.tagName.toUpperCase();
+      if (SKIP.has(tag)) continue;
+      if (tag === 'IMG') { // אימוג'י שהוטמע כתמונה
+        const alt = c.getAttribute('alt') || '';
+        if (alt.length <= 3 && MARK.test(alt)) buf += alt;
+        continue;
+      }
+      const block = BLOCK.has(tag);
+      if (block) buf += '\n';
+      walk(c);
+      if (block) buf += '\n';
+    }
+  })(root);
+  return buf.split('\n').map(s => s.replace(/[\s\u200B\uFEFF]+/g, ' ').trim()).filter(Boolean);
+}
+
+function classify(lines) {
+  const out = { description: [], pros: [], cons: [], notes: [] };
+  const splitter = new RegExp('(?=[' + PRO + CON + NOTE + '])', 'u');
+  let section = null, pending = null;
+  for (const line of lines) {
+    const p = line.match(PRO_LABEL), c = line.match(CON_LABEL);
+    if (p || c) {
+      section = p ? out.pros : out.cons; pending = null;
+      const rest = (p || c)[1]; if (rest) section.push(rest);
+      continue;
+    }
+    for (const part of line.split(splitter)) {
+      const m = part.match(MARK);
+      if (m && m.index === 0) {
+        const target = PRO.includes(m[1]) ? out.pros : CON.includes(m[1]) ? out.cons : out.notes;
+        const text = part.slice(m[0].length).trim();
+        if (text) { target.push(text); pending = null; } else pending = target; // הסימן לבדו, הטקסט בשורה הבאה
+      } else if (part.trim()) {
+        (pending || section || out.description).push(part.trim());
+        pending = null;
+      }
+    }
+  }
+  return out;
+}
+
+/* ===== קישורים ===== */
+const VIDEO = /(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com|vimeo\.com)$/i;
+const squash = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+function linksOf(box, title, removed) {
+  const seen = new Map();
+  const add = (raw, text, type, inTitle) => {
+    const url = cleanUrl(raw, removed);
+    if (!url || seen.has(url)) return;
+    const host = new URL(url).hostname;
+    seen.set(url, { url, text: cleanText(text, removed), type: VIDEO.test(host) ? 'video' : type, inTitle });
+  };
+  for (const a of box.querySelectorAll('a[href]')) {
+    if (a.getAttribute('href').trim().startsWith('#')) continue;
+    const img = a.querySelector('img');
+    add(a.getAttribute('href'), (a.textContent.replace(/\s+/g, ' ').trim() || (img && img.getAttribute('alt')) || '').trim(), 'link', !!a.closest('h2'));
+  }
+  for (const f of box.querySelectorAll('iframe')) add(f.getAttribute('src') || f.getAttribute('data-src'), (f.getAttribute('title') || '').trim(), 'embed', false);
+
+  const all = [...seen.values()], guideHost = new URL(SOURCE).hostname, name = squash(title);
+  const score = l => {
+    const h = new URL(l.url).hostname;
+    if (l.type !== 'link' || h === guideHost) return 0;
+    return 1 + (l.inTitle ? 2 : 0) + (name.length > 2 && squash(h).includes(name) ? 4 : 0);
+  };
+  let best = null;
+  for (const l of all) if (score(l) > (best ? score(best) : 0)) best = l;
+  return { links: all.map(({ url, text, type }) => ({ url, text, type })), primary: best ? best.url : null };
+}
+
+/* ===== זיהוי תיבות וכלים ===== */
+function findBoxes(doc) {
+  const matched = [...doc.querySelectorAll(BOX_SELECTOR)];
+  // הסלקטור תופס גם מעטפות פנימיות וחיצוניות (wrapper, collapse) של אותה תיבה.
+  let boxes = matched.filter(e => /^s-lg-box-\d+$/.test(e.id));
+  let fallback = false;
+  if (!boxes.length && matched.length) {
+    fallback = true;
+    const byNum = new Map();
+    for (const e of matched) {
+      const key = (e.id.match(/(\d+)$/) || [, e.id])[1];
+      if (!byNum.has(key)) byNum.set(key, e); // הראשון בסדר המסמך הוא החיצוני
+    }
+    boxes = [...byNum.values()];
+  }
+  return { matched, boxes, fallback };
+}
+
+function extract(doc, r) {
+  const { boxes } = r._found, removed = { params: 0, emails: 0 };
+  const all = new Set(boxes);
+  for (const box of boxes) {
+    const heads = [...box.querySelectorAll('h2')].filter(h => h.textContent.trim());
+    const h2 = heads.find(h => h.classList.contains('s-lib-box-title')) || heads[0] || null;
+    const title = h2 ? linesOf(h2, new Set()).join(' ') : '';
+    const skip = new Set(all); skip.delete(box); if (h2) skip.add(h2);
+    const lines = linesOf(box, skip).map(s => cleanText(s, removed));
+    const c = classify(lines);
+    const { links, primary } = linksOf(box, title, removed);
+    const marked = c.pros.length + c.cons.length > 0;
+    const latinTitle = /[A-Za-z]/.test(title) && !/[\u0590-\u05FF]/.test(title);
+    const alts = [...box.querySelectorAll('img[alt]')].map(i => i.getAttribute('alt').trim()).filter(a => a.length > 3);
+
+    if (title && (marked || (latinTitle && primary))) {
+      const description = c.description.join('\n');
+      if (!marked) r.warnings.push(`התיבה "${title}" זוהתה ככלי לפי כותרת לועזית וקישור חיצוני בלבד, ללא סימון יתרונות או מגבלות. מומלץ לאמת.`);
+      for (const a of alts) {
+        const n = squash(a.replace(/\blogo\b/i, '')), t = squash(title);
+        if (/\blogo\b/i.test(a) && n && t && !n.includes(t) && !t.includes(n))
+          r.warnings.push(`בתיבה "${title}" נמצא לוגו בשם "${a}". ייתכן שהתיבה כוללת כלי נוסף ללא כותרת h2, והוא לא נספר בנפרד.`);
+      }
+      r.tools.push({
+        name: title, boxId: box.id, detection: marked ? 'title+pros/cons' : 'title+external-link',
+        description, fullText: lines.join('\n'),
+        prosCount: c.pros.length, pros: c.pros, consCount: c.cons.length, cons: c.cons,
+        notes: c.notes, primaryLink: primary, links
+      });
+    } else {
+      let reason;
+      if (!title && marked) {
+        reason = 'יש סימוני יתרונות או מגבלות, אך אין כותרת h2 ולכן אין שם כלי ודאי';
+        r.warnings.push(`התיבה ${box.id} נראית כמו תיבת כלי אך אין בה כותרת h2${alts.length ? ` (טקסט חלופי של תמונה: "${alts[0]}")` : ''}. היא לא נספרה.`);
+      } else if (!title) reason = 'אין כותרת h2';
+      else reason = 'אין סימוני יתרונות או מגבלות, ולכן נחשבת להקדמה או לתיבה כללית';
+      r.excludedBoxes.push({ boxId: box.id, title: title || null, reason });
+    }
+  }
+  if (removed.emails) r.warnings.push(`כתובות דוא״ל שהוסרו מהטקסט כדי לא לייצא מידע אישי: ${removed.emails}.`);
+  if (removed.params) r.warnings.push(`פרטי הזדהות אפשריים שהוסרו מכתובות קישורים: ${removed.params}.`);
+}
+
+/* ===== שגיאות ===== */
+class StageError extends Error {
+  constructor(message) { super(message); this.name = 'StageError'; }
+}
+
+/* ===== הבדיקה ===== */
+async function check() {
+  const env = environment(), t0 = performance.now(), started = new Date();
+  const r = {
+    startedAt: started, env, stage: 'fetch', done: [], http: null, contentStatus: 'failed', extractionStatus: 'not_run',
+    ms: { headers: null, body: null, total: null }, bytes: null, pageTitle: null,
+    matchedElements: null, boxCount: null, tools: [], excludedBoxes: [], warnings: [], error: null, csp: []
+  };
+  const go = s => { r.done.push(r.stage); r.stage = s; showSteps(r, true); };
+  showSteps(r, true);
+
+  // ראיה ישירה לחסימת CSP: הדפדפן שולח אירוע כשהוא חוסם בקשה מכוח המדיניות.
+  const onCsp = e => {
+    const directive = e.effectiveDirective || e.violatedDirective || '';
+    if (/^(connect-src|default-src)/.test(directive) && String(e.blockedURI).startsWith(new URL(SOURCE).origin))
+      r.csp.push({ directive, blocked: new URL(SOURCE).origin, disposition: e.disposition || 'enforce' });
+  };
+  document.addEventListener('securitypolicyviolation', onCsp);
+
+  try {
+    // 1. שליפה מינימלית: כתובת בלבד, ללא אובייקט הגדרות, ללא ביטול וללא מגבלת זמן
+    const res = await fetch(SOURCE);
+    r.ms.headers = performance.now() - t0;
+    r.http = { status: res.status, statusText: res.statusText || '', ok: res.ok, type: res.type, redirected: res.redirected,
+      finalUrl: cleanUrl(res.url || '', { params: 0 }), contentType: res.headers && typeof res.headers.get === 'function' ? res.headers.get('content-type') : null };
+
+    // 2. קוד התגובה
+    go('http');
+    if (!res.ok) throw new StageError(`HTTP ${res.status} ${res.statusText || ''}`.trim());
+
+    // 3. גוף התגובה
+    go('body');
+    // סביבה שעוטפת את fetch עשויה להחזיר תגובה חלקית שיש בה רק text()
+    const buf = typeof res.arrayBuffer === 'function' ? await res.arrayBuffer() : new TextEncoder().encode(await res.text()).buffer;
+    r.ms.body = performance.now() - t0;
+    r.bytes = buf.byteLength;
+    const charset = (/charset=["']?([\w-]+)/i.exec(r.http.contentType || '') || [, 'utf-8'])[1];
+    let decoder;
+    try { decoder = new TextDecoder(typeof res.arrayBuffer === 'function' ? charset : 'utf-8'); }
+    catch (e) { decoder = new TextDecoder('utf-8'); r.warnings.push(`קידוד לא מוכר (${charset}). נעשה שימוש ב-UTF-8.`); }
+    const html = decoder.decode(buf);
+    if (!html.trim()) throw new StageError('The response body is empty');
+
+    // 4. ניתוח. מסמך של DOMParser אינו מריץ סקריפטים ואינו מחובר לעמוד.
+    go('parse');
+    const doc = new DOMParser().parseFromString(html, 'text/html');
+    r.pageTitle = (doc.title || '').replace(/\s+/g, ' ').trim() || null;
+    if (!doc.body || !linesOf(doc.body, new Set()).length) throw new StageError('The parsed document contains no readable text');
+    r.contentStatus = 'success';
+
+    // 5. תיבות
+    go('boxes');
+    r.extractionStatus = 'failed';
+    r._found = findBoxes(doc);
+    r.matchedElements = r._found.matched.length;
+    r.boxCount = r._found.boxes.length;
+    if (!r.boxCount) throw new StageError(`No elements match the selector ${BOX_SELECTOR}`);
+    if (r._found.fallback) r.warnings.push('מזהי התיבות אינם במבנה הצפוי s-lg-box-מספר. התיבות קובצו לפי המספר שבסוף המזהה.');
+
+    // 6. כלים
+    go('extract');
+    extract(doc, r);
+    if (!r.tools.length) throw new StageError(`${r.boxCount} content boxes were found, but none was recognised as a tool`);
+    r.extractionStatus = r.excludedBoxes.some(b => !b.title && b.reason.startsWith('יש ')) || r.tools.some(t => t.detection !== 'title+pros/cons') ? 'partial' : 'success';
+    r.done.push('extract'); r.stage = 'completed';
+  } catch (e) {
+    await wait(60); // אירוע CSP עשוי להגיע מעט אחרי דחיית הבקשה
+    r.error = {
+      stage: r.stage,
+      type: (e && e.name) || typeof e,
+      message: String(e && e.message != null ? e.message : e),
+      cause: e && e.cause ? String(e.cause) : null
+    };
+  } finally {
+    document.removeEventListener('securitypolicyviolation', onCsp);
+    r.ms.total = performance.now() - t0;
+    delete r._found;
+  }
+  if (r.error) r.diagnosis = diagnose(r);
+  return r;
+}
+
+const isCloneError = e => /DataCloneError/i.test(e.type) || /DataCloneError|could not be cloned/i.test(e.message);
+
+/* ===== אבחון: מה ידוע, מה רק אפשרי ===== */
+function diagnose(r) {
+  const s = r.error.stage, x = [], n = [];
+  const isFetch = FETCH_STAGES.includes(s);
+  let category = isFetch ? 'page-retrieval' : 'content-structure', certainty = 'confirmed', verdict;
+  if (isCloneError(r.error)) {
+    // נבדק ראשון: זו שגיאת העברת נתונים בין חלונות, ולא חסימת CORS
+    category = 'host-message-bridge';
+    verdict = 'כשל בהעברת נתונים בסביבת ההרצה (DataCloneError). זו אינה חסימת CORS.';
+    x.push('השגיאה נוצרת כשמנסים להעביר בין חלונות, למשל באמצעות postMessage, אובייקט שהדפדפן אינו יכול לשכפל, כגון AbortSignal, פונקציה או Response.');
+    x.push('האפליקציה אינה קוראת ל-postMessage ומעבירה ל-fetch כתובת בלבד. לכן סביר שהסביבה המארחת עוטפת את fetch ומעבירה את הבקשה או את התגובה בעצמה.');
+    x.push(r.env.fetchLooksNative ? 'הפונקציה fetch נראית מקורית לפי הטקסט שלה, אך בדיקה זו אינה חד-משמעית.' : 'ממצא תומך: הפונקציה fetch בסביבה הזו אינה הגרסה המקורית של הדפדפן.');
+    x.push('השגיאה אינה מלמדת אם LibGuides מתיר CORS או אם הבקשה הגיעה לשרת.');
+    n.push('קראו בהודעה המקורית איזה אובייקט לא ניתן לשכפול.');
+    n.push('אם השגיאה מופיעה גם בגרסה זו, מנגנון הביטול אינו ההסבר היחיד: אין בקוד AbortSignal.');
+    n.push('הריצו את אותו קובץ בלשונית רגילה מחוץ ל-Canva והשוו.');
+  } else if (s === 'fetch') {
+    if (r.csp.some(c => c.disposition === 'enforce')) {
+      verdict = 'כשל בשליפת העמוד: הדפדפן דיווח על חסימה של מדיניות CSP בסביבת ההרצה.';
+      x.push(`התקבל אירוע securitypolicyviolation עבור ההוראה ${r.csp[0].directive}. הסביבה המארחת אינה מתירה פנייה לדומיין של המדריך.`);
+      x.push('הבקשה נחסמה לפני שיצאה לשרת, ולכן הבדיקה הזו אינה מלמדת אם LibGuides מתיר CORS.');
+      n.push('הריצו את אותו קובץ בסביבה ללא CSP כזה, למשל בתוך Canva או באתר LibGuides עצמו, והשוו.');
+    } else {
+      category = 'page-retrieval'; certainty = 'undetermined';
+      verdict = 'כשל בשליפת העמוד: הדפדפן לא מסר תגובה. הסיבה המדויקת אינה ידועה לקוד.';
+      x.push('CORS: ייתכן שהשרת אינו שולח כותרת Access-Control-Allow-Origin שמתאימה למקור הנוכחי. הדפדפן מסתיר מהקוד את הסיבה, ולכן אין כאן הוכחה לכך.');
+      x.push('CSP: לא התקבל אירוע חסימה, ולכן אין ראיה לחסימת CSP. עם זאת, לא כל סביבה מדווחת עליו.');
+      x.push(r.env.opaqueOrigin
+        ? 'Sandbox: המקור הנוכחי הוא "null", כלומר iframe מבודד או קובץ מקומי. שרת שמתיר רק מקורות מסוימים ידחה מקור כזה.'
+        : 'Sandbox: למסמך יש מקור רגיל, ולכן אין סימן לבידוד מקור. ייתכנו הגבלות אחרות של הסביבה המארחת.');
+      x.push(r.env.online === false ? 'רשת: הדפדפן מדווח שהוא במצב לא מקוון.' : 'רשת: ייתכנו גם תקלת DNS או תעודה, חומת אש או תוסף חוסם פרסומות.');
+      n.push('פתחו את כלי המפתחים (F12), לשונית Console, והריצו שוב. הדפדפן כותב שם במפורש אם מדובר ב-CORS או ב-CSP.');
+      n.push('ודאו שהמדריך נפתח בלשונית רגילה. אם הוא נפתח, הסבירות לתקלת רשת נמוכה.');
+      n.push('הריצו את אותו קובץ מתוך עמוד בדומיין openu-il.libguides.com. שם מדובר באותו מקור, ומגבלת CORS אינה חלה.');
+    }
+  } else if (s === 'http') {
+    verdict = `כשל בשליפת העמוד: השרת השיב בקוד ${r.http.status}.`;
+    x.push('התגובה הגיעה לקוד, ולכן CORS ו-CSP לא חסמו את הבקשה הזו.');
+    const c = r.http.status;
+    x.push(c === 404 || c === 410 ? 'ייתכן שהעמוד הוסר או שכתובתו השתנתה.' : c === 401 || c === 403 ? 'השרת מסרב לתת את העמוד לבקשה הזו. ייתכן שהוא מוגבל, או שהשרת מזהה פנייה אוטומטית.'
+      : c === 429 ? 'השרת מגביל את קצב הבקשות. המתינו לפני בדיקה חוזרת.' : c >= 500 ? 'תקלה בצד השרת. נסו שוב מאוחר יותר.' : 'קוד לא צפוי.');
+    n.push('פתחו את כתובת המקור בלשונית רגילה והשוו.');
+  } else if (s === 'body') {
+    verdict = 'כשל בשליפת העמוד: לא ניתן היה לקרוא את גוף התגובה, או שהוא ריק.';
+    x.push('כותרות התגובה התקבלו, אך התוכן לא הגיע במלואו או הגיע ריק.');
+    n.push('לחצו על ״רענון״. אם התקלה חוזרת, בדקו את הבקשה בלשונית Network.');
+  } else {
+    verdict = s === 'parse' ? 'כשל בזיהוי מבנה התוכן: העמוד נשלף, אך אין בו טקסט קריא.'
+      : s === 'boxes' ? 'כשל בזיהוי מבנה התוכן: העמוד נשלף, אך לא נמצאו בו תיבות תוכן.'
+      : r.error.type === 'StageError' ? 'כשל בזיהוי מבנה התוכן: נמצאו תיבות, אך אף אחת מהן לא זוהתה ככלי.'
+      : 'כשל בזיהוי מבנה התוכן: אירעה שגיאה בזמן חילוץ הנתונים.';
+    x.push('השליפה הצליחה, ולכן לא מדובר ב-CORS, ב-CSP או בחסימת Sandbox.');
+    x.push(s === 'extract' ? 'ייתכן שהשתנה אופן הסימון של היתרונות והמגבלות (העיגולים הירוקים והאדומים) או מבנה הכותרות.'
+      : 'ייתכן שמבנה המדריך השתנה, שהתקבל עמוד אחר (למשל עמוד אימות או שגיאה), או שהתוכן נטען רק באמצעות JavaScript.');
+    n.push(`בדקו את כותרת העמוד שהתקבל: ${r.pageTitle || 'ללא כותרת'}.`);
+    n.push('השוו את קוד המקור של המדריך לסלקטור שבקוד.');
+  }
+  return { category, certainty, verdict, explanations: x, nextSteps: n };
+}
+
+/* ===== ייצוא ===== */
+function toJson(r) {
+  return {
+    testedAt: r.startedAt.toISOString(),
+    testedAtLocal: r.startedAt.toLocaleString('he-IL'),
+    sourceUrl: SOURCE,
+    request: { call: 'fetch(sourceUrl)', options: null, abortSignal: false, timeout: false },
+    environment: r.env,
+    overallStatus: r.error ? 'failed' : r.extractionStatus,
+    contentReadStatus: r.contentStatus,
+    dataExtractionStatus: r.extractionStatus,
+    finalStage: r.stage,
+    http: r.http,
+    httpStatus: r.http ? r.http.status : null,
+    durationMs: { untilHeaders: round(r.ms.headers), untilBodyRead: round(r.ms.body), total: round(r.ms.total) },
+    responseSizeBytes: r.bytes,
+    pageTitle: r.pageTitle,
+    elementsMatchingSelector: r.matchedElements,
+    contentBoxCount: r.boxCount,
+    toolCount: r.extractionStatus === 'not_run' ? null : r.tools.length,
+    toolNames: r.tools.map(t => t.name),
+    tools: r.tools,
+    excludedBoxes: r.excludedBoxes,
+    warnings: r.warnings,
+    error: r.error,
+    cspViolations: r.csp,
+    diagnosis: r.diagnosis || null
+  };
+}
+function diagText(r) {
+  const d = r.diagnosis;
+  return ['דו״ח אבחון: בדיקת גישה למדריך הספרייה', '', d.verdict, '', 'הסבר אפשרי:', ...d.explanations.map(s => '- ' + s),
+    '', 'מה לבדוק:', ...d.nextSteps.map(s => '- ' + s), '', 'נתונים מלאים (JSON):', JSON.stringify(toJson(r), null, 2)].join('\n');
+}
+async function copy(text) {
+  $('manual').hidden = true;
+  try {
+    await navigator.clipboard.writeText(text);
+    return note('הועתק ללוח.');
+  } catch (e) { /* ממשיכים לשיטה הוותיקה, ואם גם היא נכשלת מדווחים */ }
+  const m = $('manual');
+  m.value = text; m.hidden = false; m.focus(); m.select();
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+  if (ok) { m.hidden = true; note('הועתק ללוח.'); }
+  else { note('הסביבה חוסמת העתקה אוטומטית. הטקסט מסומן למטה: הקישו Ctrl+C או Cmd+C.'); m.scrollIntoView({ block: 'center' }); }
+}
+function download() {
+  const p = n => String(n).padStart(2, '0'), d = report.startedAt;
+  const name = `libguides-test-${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}-${p(d.getHours())}${p(d.getMinutes())}${p(d.getSeconds())}.json`;
+  try {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(toJson(report), null, 2)], { type: 'application/json;charset=utf-8' }));
+    const a = el('a'); a.href = url; a.download = name;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    note(`נשלחה בקשת הורדה לקובץ ${name}. אם לא ירד קובץ, הסביבה חוסמת הורדות: השתמשו ב״העתקת תוצאות הבדיקה״.`);
+  } catch (e) { note(`ההורדה נכשלה (${e.name}: ${e.message}). השתמשו ב״העתקת תוצאות הבדיקה״.`); }
+}
+function note(t) { $('note').textContent = t; }
+
+/* ===== תצוגה ===== */
+function setStatus(cls, title, text) {
+  $('status').className = cls;
+  $('status').replaceChildren(el('strong', title), el('span', text));
+}
+function showSteps(r, running) {
+  $('steps').replaceChildren(...STEPS.map(([id, name, sub]) => {
+    let cls = '', state = sub;
+    if (r && r.done.includes(id)) { cls = 'ok'; state = 'הושלם'; }
+    else if (r && r.stage === id) { cls = running ? 'run' : 'bad'; state = running ? 'מתבצע' : 'נכשל כאן'; }
+    else if (r && !running) state = 'לא הופעל';
+    if (id === 'extract' && cls === 'ok' && r.extractionStatus === 'partial') { cls = 'warn'; state = 'הושלם חלקית'; }
+    const li = el('li', null, cls); li.append(el('b', name), state); return li;
+  }));
+}
+function showFacts(r, env) {
+  const f = $('facts'), none = 'לא זמין'; f.replaceChildren();
+  fact(f, 'כתובת המקור', SOURCE, { ltr: 1, wide: 1 });
+  fact(f, 'סביבת ההרצה (origin)', env.origin, { ltr: 1 });
+  fact(f, 'מופעל בתוך iframe', env.inIframe ? 'כן' : 'לא');
+  if (!r) return;
+  fact(f, 'תאריך ושעת הבדיקה', r.startedAt.toLocaleString('he-IL'));
+  fact(f, 'קוד תגובת HTTP', r.http ? String(r.http.status) : none);
+  fact(f, 'משך השליפה', r.ms.body != null ? round(r.ms.body) + ' אלפיות שנייה' : `לא הושלמה (נעצרה אחרי ${round(r.ms.total)} אלפיות שנייה)`);
+  fact(f, 'גודל התגובה', r.bytes != null ? r.bytes.toLocaleString('he-IL') + ' בתים' : none);
+  fact(f, 'תיבות תוכן שזוהו', r.boxCount != null ? String(r.boxCount) : none);
+  fact(f, 'כלים שזוהו', r.extractionStatus === 'not_run' ? none : String(r.tools.length));
+  if (r.pageTitle) fact(f, 'כותרת העמוד שהתקבל', r.pageTitle, { wide: 1 });
+}
+function cell(tr, label, child, cls) {
+  const td = el('td', null, cls); td.dataset.l = label; td.append(child); tr.append(td); return td;
+}
+function show(r) {
+  showSteps(r, false); showFacts(r, r.env);
+  if (r.error) setStatus('bad', 'הבדיקה נכשלה', r.contentStatus === 'success' ? 'העמוד נשלף ונקרא, אך לא חולצו ממנו כלים. ראו אבחון.' : 'תוכן המדריך לא נקרא. ראו אבחון.');
+  else if (r.extractionStatus === 'partial') setStatus('warn', 'המדריך נקרא, החילוץ חלקי', `זוהו ${r.tools.length} כלים. חלק מהתיבות דורשות אימות, כמפורט באזהרות.`);
+  else setStatus('ok', 'הבדיקה הצליחה', `המדריך נקרא ישירות וזוהו בו ${r.tools.length} כלים.`);
+
+  $('diag').hidden = !r.error;
+  if (r.error) {
+    const d = r.diagnosis, stage = STEPS.find(s => s[0] === r.error.stage), df = $('dfacts');
+    $('verdict').textContent = d.verdict; df.replaceChildren();
+    fact(df, 'השלב שבו נכשלה הפעולה', stage[1] + ' (' + stage[2] + ')');
+    fact(df, 'סוג הכשל', d.category === 'host-message-bridge' ? 'העברת נתונים בסביבה המארחת (לא CORS)' : d.category === 'page-retrieval' ? 'שליפת העמוד' : 'זיהוי מבנה התוכן');
+    fact(df, 'ודאות האבחון', d.certainty === 'confirmed' ? 'נתמך בראיה ישירה' : 'לא ניתן לקבוע מתוך הקוד');
+    fact(df, 'סוג השגיאה', r.error.type, { ltr: 1 });
+    fact(df, 'קוד HTTP', r.http ? String(r.http.status) : 'לא זמין');
+    $('raw').textContent = r.error.type + ': ' + r.error.message + (r.error.cause ? '\nCause: ' + r.error.cause : '')
+      + r.csp.map(c => `\nCSP violation: ${c.directive} blocked ${c.blocked} (${c.disposition})`).join('');
+    $('explain').replaceChildren(...d.explanations.map(t => el('li', t)));
+    $('next').replaceChildren(...d.nextSteps.map(t => el('li', t)));
+  }
+  $('warnbox').hidden = !r.warnings.length;
+  $('warns').replaceChildren(...r.warnings.map(t => el('li', t)));
+
+  $('results').hidden = !r.tools.length;
+  $('tools').tBodies[0].replaceChildren(...r.tools.map(t => {
+    const tr = el('tr'), auto = (tag, s) => { const e = el(tag, s); e.dir = 'auto'; return e; };
+    cell(tr, 'שם הכלי', auto('bdi', t.name), 't1');
+    const id = link(SOURCE + '#' + t.boxId, t.boxId); id.className = 'mono ltr'; cell(tr, 'מזהה', id);
+    const own = !!t.description, chars = [...(own ? t.description : t.fullText).replace(/\n/g, ' ')];
+    const td = cell(tr, 'תיאור', auto('span', chars.slice(0, 200).join('') + (chars.length > 200 ? '…' : '')), 't4');
+    if (!own) td.append(el('small', 'אין בתיבה תיאור נפרד. מוצגת תחילת הטקסט המלא.'));
+    cell(tr, 'יתרונות', String(t.prosCount), 'n pro'); cell(tr, 'מגבלות', String(t.consCount), 'n con');
+    cell(tr, 'קישור', t.primaryLink ? link(t.primaryLink, new URL(t.primaryLink).hostname) : 'לא זוהה');
+    return tr;
+  }));
+  $('fulls').replaceChildren(...r.tools.map(t => {
+    const d = el('details'), s = el('summary', t.name), p = el('p', t.fullText || 'לא נמצא טקסט', 'full'); p.dir = 'auto';
+    d.append(s, p);
+    if (t.links.length) { const u = el('ul'); for (const l of t.links) { const li = el('li'); li.append(link(l.url)); u.append(li); } d.append(u); }
+    return d;
+  }));
+  $('skipped').hidden = !r.excludedBoxes.length;
+  $('skips').tBodies[0].replaceChildren(...r.excludedBoxes.map(b => {
+    const tr = el('tr'); tr.append(el('td', b.title || 'ללא כותרת'), el('td', b.boxId, 'mono'), el('td', b.reason)); return tr;
+  }));
+}
+
+async function run() {
+  if (busy) return;
+  busy = true; report = null;
+  for (const id of ['run', 'refresh', 'download', 'copyres']) $(id).disabled = true;
+  for (const id of ['diag', 'warnbox', 'results', 'skipped', 'manual']) $(id).hidden = true; // תוצאות קודמות לא נשארות על המסך
+  note(''); showFacts(null, environment());
+  setStatus('', 'הבדיקה מתבצעת', 'שולף את עמוד המדריך. אין מגבלת זמן, ואם הבדיקה נתקעת יש לטעון את העמוד מחדש.');
+  try { report = await check(); show(report); }
+  catch (e) { setStatus('bad', 'שגיאה פנימית באפליקציה', `${e.name}: ${e.message}`); console.error(e); }
+  finally {
+    busy = false; $('run').disabled = $('refresh').disabled = false;
+    $('download').disabled = $('copyres').disabled = !report;
+  }
+}
+
+$('run').addEventListener('click', run);
+$('refresh').addEventListener('click', run);
+$('download').addEventListener('click', () => report && download());
+$('copyres').addEventListener('click', () => report && copy(JSON.stringify(toJson(report), null, 2)));
+$('copydiag').addEventListener('click', () => report && report.error && copy(diagText(report)));
+showSteps(null, false); showFacts(null, environment());
+})();
+</script>
+</body>
+</html>
